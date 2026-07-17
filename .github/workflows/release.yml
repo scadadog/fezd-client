@@ -1,0 +1,207 @@
+name: Release
+
+# Publishes a GitHub Release whenever a semantic-version tag is pushed.
+# Builds and attaches Native AOT fezd-client binaries for linux/osx/win.
+# See docs/releasing.md for the full process.
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.version }}
+      prerelease: ${{ steps.ver.outputs.prerelease }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Derive version from tag
+        id: ver
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify FezdVersion matches the tag
+        run: |
+          version="${{ steps.ver.outputs.version }}"
+          props_version="$(grep -oE '<FezdVersion>[^<]+</FezdVersion>' Directory.Build.props | sed -E 's/<\/?FezdVersion>//g')"
+          echo "Tag version:   $version"
+          echo "Props version: $props_version"
+          if [[ "$version" != "$props_version" ]]; then
+            echo "::error::Tag v$version does not match <FezdVersion>$props_version</FezdVersion> in Directory.Build.props"
+            exit 1
+          fi
+
+      - name: Extract changelog section
+        id: notes
+        run: |
+          version="${{ steps.ver.outputs.version }}"
+          awk -v ver="$version" '
+            $0 ~ ("^## \\[" ver "\\]") { capture = 1; next }
+            capture && /^## \[/ { exit }
+            capture { print }
+          ' CHANGELOG.md > release-notes.md
+          if [[ ! -s release-notes.md ]]; then
+            echo "No changelog entry found for $version; using a generic note." >&2
+            echo "Release $version. See CHANGELOG.md for details." > release-notes.md
+          fi
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  build-linux-client:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish Linux fezd-client (Native AOT)
+        run: |
+          dotnet publish src/Fezd.Remote/Fezd.Remote.csproj \
+            -c Release -f net8.0 -r linux-x64 \
+            -p:PublishAot=true --self-contained \
+            -o publish/linux-x64
+          mv publish/linux-x64/fezd-client fezd-client-linux-x64
+          chmod +x fezd-client-linux-x64
+          ./fezd-client-linux-x64 --version
+
+      - name: Upload Linux client
+        uses: actions/upload-artifact@v4
+        with:
+          name: fezd-client-linux-x64
+          path: fezd-client-linux-x64
+
+  build-macos-client:
+    needs: verify
+    runs-on: macos-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish macOS fezd-client (Native AOT)
+        run: |
+          dotnet publish src/Fezd.Remote/Fezd.Remote.csproj \
+            -c Release -f net8.0 -r osx-arm64 \
+            -p:PublishAot=true --self-contained \
+            -o publish/osx-arm64
+          mv publish/osx-arm64/fezd-client fezd-client-osx-arm64
+          chmod +x fezd-client-osx-arm64
+          ./fezd-client-osx-arm64 --version
+
+      - name: Upload macOS client
+        uses: actions/upload-artifact@v4
+        with:
+          name: fezd-client-osx-arm64
+          path: fezd-client-osx-arm64
+
+  build-windows-client:
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish Windows fezd-client (Native AOT)
+        shell: pwsh
+        run: |
+          dotnet publish src/Fezd.Remote/Fezd.Remote.csproj `
+            -c Release -f net8.0 -r win-x64 `
+            -p:PublishAot=true --self-contained `
+            -o publish/win-client
+          New-Item -ItemType Directory -Force -Path dist/client-win-x64 | Out-Null
+          Copy-Item publish/win-client/fezd-client.exe dist/client-win-x64/
+          Compress-Archive -Path "dist/client-win-x64/*" -DestinationPath dist/fezd-client-win-x64.zip -Force
+          & dist/client-win-x64/fezd-client.exe --version
+
+      - name: Upload Windows client
+        uses: actions/upload-artifact@v4
+        with:
+          name: fezd-client-win-x64
+          path: dist/fezd-client-win-x64.zip
+
+  release:
+    needs: [verify, build-linux-client, build-macos-client, build-windows-client]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Assemble checksums
+        run: |
+          mkdir -p release
+          cp artifacts/fezd-client-linux-x64/fezd-client-linux-x64 release/
+          cp artifacts/fezd-client-osx-arm64/fezd-client-osx-arm64 release/
+          cp artifacts/fezd-client-win-x64/fezd-client-win-x64.zip release/
+          cd release
+          sha256sum \
+            fezd-client-win-x64.zip \
+            fezd-client-linux-x64 \
+            fezd-client-osx-arm64 \
+            > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ needs.verify.outputs.tag }}"
+          prerelease="${{ needs.verify.outputs.prerelease }}"
+          args=(release create "$tag" \
+            --title "fezd-client $tag" \
+            --notes-file artifacts/release-notes/release-notes.md \
+            --verify-tag)
+          if [[ "$prerelease" == "true" ]]; then
+            args+=(--prerelease)
+          fi
+          gh "${args[@]}"
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ needs.verify.outputs.tag }}"
+          gh release upload "$tag" \
+            release/fezd-client-win-x64.zip \
+            release/fezd-client-linux-x64 \
+            release/fezd-client-osx-arm64 \
+            release/SHA256SUMS.txt

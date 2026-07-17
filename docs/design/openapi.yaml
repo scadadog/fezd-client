@@ -1,0 +1,520 @@
+openapi: 3.0.3
+info:
+  title: FEZD Gateway API
+  version: "1.1.0"
+  description: >
+    HTTPS API exposed by `fezd-server serve` on a Windows host. The gateway drives
+    EcoStruxure Control Expert via the UDE COM broker on a single STA worker.
+    Deploy uses exclusive session leases (queued; one active at a time; env reset
+    between holders). Build/export use jobs. Transport is pinned self-signed TLS;
+    identity is a scoped bearer license (token); setup opens IPs by default
+    (0.0.0.0/0); --allow is optional lockdown.
+
+servers:
+  - url: https://{host}:{port}
+    variables:
+      host: { default: plc-host }
+      port: { default: "8443" }
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: health
+  - name: meta
+  - name: projects
+  - name: sessions
+  - name: jobs
+
+paths:
+  /healthz:
+    get:
+      tags: [health]
+      summary: Liveness probe (unauthenticated).
+      security: []
+      responses:
+        "200": { description: Server is up. }
+
+  /readyz:
+    get:
+      tags: [health]
+      summary: Readiness probe (unauthenticated); includes activeSessionId and sessionQueueDepth.
+      security: []
+      responses:
+        "200": { description: Server is ready to accept work. }
+
+  /api/v1/version:
+    get:
+      tags: [meta]
+      summary: Product + version.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Version" }
+
+  /api/v1/platforms:
+    get:
+      tags: [meta]
+      summary: Supported controller families.
+      responses:
+        "200": { description: OK }
+
+  /api/v1/whoami:
+    get:
+      tags: [meta]
+      summary: The calling token id and its granted scopes.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WhoAmI" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/v1/doctor:
+    get:
+      tags: [meta]
+      summary: Run environment diagnostics on the host (Read scope).
+      parameters:
+        - { name: simulator, in: query, schema: { type: boolean } }
+        - { name: target, in: query, schema: { type: string } }
+        - { name: port, in: query, schema: { type: integer } }
+        - { name: timeout, in: query, schema: { type: integer } }
+        - { name: test-project, in: query, schema: { type: string } }
+        - { name: deep, in: query, schema: { type: boolean } }
+      responses:
+        "200":
+          description: Doctor report (200 even when unhealthy; inspect counts).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DoctorReport" }
+
+  /api/v1/projects:
+    post:
+      tags: [projects]
+      summary: Upload a project (.zef). Streaming, sha256-verified, dedup by content (Write scope).
+      parameters:
+        - name: X-Fezd-Sha256
+          in: header
+          required: false
+          description: Expected lower-case hex SHA-256; the gateway rejects a mismatch.
+          schema: { type: string }
+        - name: X-Fezd-Filename
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: Stored (or deduplicated) project handle.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectUploadResult" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /api/v1/sessions:
+    post:
+      tags: [sessions]
+      summary: >
+        Create an exclusive deploy session lease (Control scope). Many clients may
+        enqueue; only one lease runs. Owner ACL on subsequent session routes.
+        Preferred path for `fezd-client deploy`.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateSessionRequest" }
+      responses:
+        "202": { $ref: "#/components/responses/SessionAccepted" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /api/v1/sessions/{id}:
+    get:
+      tags: [sessions]
+      summary: Session status, queue position, result, artifact refs (Read + owner).
+      parameters: [ { $ref: "#/components/parameters/SessionId" } ]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionStatus" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/sessions/{id}/events:
+    get:
+      tags: [sessions]
+      summary: >
+        Session events. Upgrade to WebSocket for a live stream, or poll with
+        ?after=cursor (JSON entries + nextCursor + done). Auth: owner bearer
+        license, or a short-lived ticket from POST .../ticket.
+      parameters:
+        - { $ref: "#/components/parameters/SessionId" }
+        - name: after
+          in: query
+          description: Poll mode — return events with seq greater than this cursor.
+          schema: { type: integer, format: int64, default: 0 }
+      responses:
+        "101":
+          description: WebSocket accepted; each text frame is a SessionEvent JSON object.
+        "200":
+          description: Poll fallback.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionEventsPage" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/sessions/{id}/ticket:
+    post:
+      tags: [sessions]
+      summary: Issue a short-lived bearer ticket for the events stream (Read + owner).
+      parameters: [ { $ref: "#/components/parameters/SessionId" } ]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionTicket" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/sessions/{id}/artifacts/{name}:
+    get:
+      tags: [sessions]
+      summary: Download a produced session artifact (Read + owner).
+      parameters:
+        - { $ref: "#/components/parameters/SessionId" }
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Artifact bytes.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/sessions/{id}/cancel:
+    post:
+      tags: [sessions]
+      summary: Cancel a queued or running session (Control + owner).
+      parameters: [ { $ref: "#/components/parameters/SessionId" } ]
+      responses:
+        "200":
+          description: Cancel requested; returns updated SessionStatus.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionStatus" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/build:
+    post:
+      tags: [jobs]
+      summary: Enqueue a build job (Write scope).
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BuildRequest" }
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /api/v1/export:
+    post:
+      tags: [jobs]
+      summary: Enqueue an export job (.stu/.sta) (Write scope).
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExportRequest" }
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /api/v1/deploy:
+    post:
+      tags: [jobs]
+      summary: >
+        Enqueue a deploy job - connect/download/run (Control scope). Prefer
+        POST /sessions for exclusive lease semantics used by fezd-client.
+      parameters: [ { $ref: "#/components/parameters/IdempotencyKey" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeployRequest" }
+      responses:
+        "202": { $ref: "#/components/responses/JobAccepted" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /api/v1/jobs/{id}:
+    get:
+      tags: [jobs]
+      summary: Job status + terminal result (Read scope).
+      parameters: [ { $ref: "#/components/parameters/JobId" } ]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobStatus" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/jobs/{id}/logs:
+    get:
+      tags: [jobs]
+      summary: Incremental job logs; poll with ?after=cursor until done (Read scope).
+      parameters:
+        - { $ref: "#/components/parameters/JobId" }
+        - name: after
+          in: query
+          description: Return entries with seq greater than this cursor.
+          schema: { type: integer, format: int64, default: 0 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobLogs" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/v1/jobs/{id}/artifacts/{name}:
+    get:
+      tags: [jobs]
+      summary: Download a produced artifact (Read scope).
+      parameters:
+        - { $ref: "#/components/parameters/JobId" }
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Artifact bytes.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: >
+        Scoped license (bearer token). Scopes - read < write < control (hierarchical).
+        Minted by `fezd-server license issue`. Session routes also accept a short-lived
+        ticket from POST /sessions/{id}/ticket on the events stream.
+
+  parameters:
+    JobId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    SessionId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Repeating a key returns the original job/session instead of starting a new one.
+      schema: { type: string }
+
+  responses:
+    JobAccepted:
+      description: Job accepted; poll /jobs/{id} and /jobs/{id}/logs.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/JobStatus" }
+    SessionAccepted:
+      description: Session lease accepted; poll /sessions/{id} and /sessions/{id}/events.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/SessionStatus" }
+    Error:
+      description: Uniform error envelope carrying the FEZD exit code.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  schemas:
+    Version:
+      type: object
+      properties:
+        product: { type: string }
+        version: { type: string }
+    WhoAmI:
+      type: object
+      properties:
+        tokenId: { type: string }
+        scopes: { type: array, items: { type: string } }
+    ErrorEnvelope:
+      type: object
+      properties:
+        error: { type: string }
+        message: { type: string }
+        exitCode: { type: integer }
+        requestId: { type: string }
+    ProjectUploadResult:
+      type: object
+      properties:
+        projectId: { type: string, description: The content sha256; reuse it to start jobs/sessions. }
+        fileName: { type: string }
+        sha256: { type: string }
+        size: { type: integer, format: int64 }
+        deduplicated: { type: boolean }
+    CreateSessionRequest:
+      type: object
+      description: Mirrors CreateSessionRequestDto — body for POST /sessions.
+      properties:
+        projectId: { type: string }
+        simulator: { type: boolean, description: Connect to CE simulator (mutually exclusive with targetAddress). }
+        targetAddress: { type: string, description: Required when simulator is false. }
+        port: { type: integer, default: 502 }
+        driver: { type: string, default: TCPIP }
+        run: { type: boolean }
+        force: { type: boolean }
+        returnStu: { type: boolean, description: Save a .stu under session artifacts and return a download URL. }
+        saveSta: { type: boolean }
+        buildBeforeDeploy: { type: boolean, default: true }
+        appPassword: { type: string }
+        appPasswordOld: { type: string }
+        reservationName: { type: string }
+    ArtifactRef:
+      type: object
+      properties:
+        name: { type: string }
+        url: { type: string }
+        sizeBytes: { type: integer, format: int64, nullable: true }
+        contentType: { type: string }
+    SessionStatus:
+      type: object
+      description: Mirrors SessionStatusDto.
+      properties:
+        id: { type: string }
+        phase:
+          type: integer
+          description: >
+            0 Queued, 1 Waiting, 2 Running, 3 Resetting, 4 Succeeded, 5 Failed, 6 Cancelled
+            (SessionPhaseDto). Event payloads use the string name in `phase`.
+        queuePosition: { type: integer }
+        queueDepth: { type: integer }
+        eventsUrl: { type: string }
+        createdUtc: { type: string, format: date-time }
+        startedUtc: { type: string, format: date-time, nullable: true }
+        finishedUtc: { type: string, format: date-time, nullable: true }
+        result: { $ref: "#/components/schemas/JobResult" }
+        artifacts:
+          type: array
+          items: { $ref: "#/components/schemas/ArtifactRef" }
+    SessionEvent:
+      type: object
+      description: Mirrors SessionEventDto — one frame on the events WebSocket / poll page.
+      properties:
+        type: { type: string }
+        seq: { type: integer, format: int64 }
+        ts: { type: string, format: date-time }
+        level: { type: string }
+        message: { type: string }
+        phase: { type: string }
+        queuePosition: { type: integer, nullable: true }
+        queueDepth: { type: integer, nullable: true }
+        exitCode: { type: integer, nullable: true }
+        artifacts:
+          type: array
+          items: { $ref: "#/components/schemas/ArtifactRef" }
+    SessionEventsPage:
+      type: object
+      properties:
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/SessionEvent" }
+        nextCursor: { type: integer, format: int64 }
+        done: { type: boolean }
+    SessionTicket:
+      type: object
+      description: Mirrors SessionTicketDto.
+      properties:
+        ticket: { type: string }
+        expiresUtc: { type: string, format: date-time }
+    BuildRequest:
+      type: object
+      properties:
+        projectId: { type: string }
+        saveStu: { type: boolean }
+        appPassword: { type: string }
+        appPasswordOld: { type: string }
+    ExportRequest:
+      type: object
+      properties:
+        projectId: { type: string }
+        saveStu: { type: boolean }
+        saveSta: { type: boolean }
+        build: { type: boolean }
+        appPassword: { type: string }
+        appPasswordOld: { type: string }
+    DeployRequest:
+      type: object
+      properties:
+        projectId: { type: string }
+        targetAddress: { type: string }
+        port: { type: integer, default: 502 }
+        driver: { type: string, default: TCPIP }
+        mode: { type: integer, description: "0 unknown, 1 primary, 2 secondary" }
+        target: { type: integer, description: "0 plc, 1 simulator" }
+        buildBeforeDeploy: { type: boolean, default: true }
+        download: { type: boolean, default: true }
+        run: { type: boolean }
+        force: { type: boolean }
+        saveStu: { type: boolean }
+        saveSta: { type: boolean }
+        appPassword: { type: string }
+        appPasswordOld: { type: string }
+    JobResult:
+      type: object
+      properties:
+        exitCode: { type: integer }
+        success: { type: boolean }
+        message: { type: string }
+        artifacts: { type: array, items: { type: string } }
+    JobStatus:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        phase: { type: integer, description: "0 queued, 1 running, 2 succeeded, 3 failed, 4 cancelled" }
+        createdUtc: { type: string, format: date-time }
+        startedUtc: { type: string, format: date-time, nullable: true }
+        finishedUtc: { type: string, format: date-time, nullable: true }
+        result: { $ref: "#/components/schemas/JobResult" }
+    JobLogEntry:
+      type: object
+      properties:
+        seq: { type: integer, format: int64 }
+        ts: { type: string, format: date-time }
+        level: { type: string }
+        message: { type: string }
+    JobLogs:
+      type: object
+      properties:
+        entries: { type: array, items: { $ref: "#/components/schemas/JobLogEntry" } }
+        nextCursor: { type: integer, format: int64 }
+        done: { type: boolean }

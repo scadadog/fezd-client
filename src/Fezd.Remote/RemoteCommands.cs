@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using Fezd.Client;
+using Fezd.Client.Mcp;
 using Fezd.Contracts;
 using Fezd.Contracts.Cli;
 
@@ -194,6 +195,24 @@ namespace Fezd.Remote
                 Console.WriteLine($"Session {status.Id} cancel requested (phase={status.Phase}).");
                 return FezdExitCodes.Ok;
             }
+        }
+
+        /// <summary>
+        /// Stdio MCP for agents. Stamps <c>X-Fezd-Client: mcp</c> and refuses to
+        /// list tools until <see cref="RemoteFezdExecutor.Check"/> succeeds.
+        /// </summary>
+        public static int Mcp(CommandLine cl, string version)
+        {
+            RemoteOptions opts = BuildOptions(cl);
+            opts.ClientName = "mcp";
+            using (var exec = new RemoteFezdExecutor(opts))
+                return McpStdioServer.Run(
+                    exec,
+                    cl.HasFlag("allow-control"),
+                    version,
+                    Console.In,
+                    Console.Out,
+                    Console.Error);
         }
 
         public static int Sim(CommandLine cl)

@@ -34,6 +34,7 @@ namespace Fezd.Contracts.Tests
             Assert.False(CommandCatalog.IsHostOnlyVerb("deploy"));
             Assert.False(CommandCatalog.IsHostOnlyVerb("health"));
             Assert.False(CommandCatalog.IsHostOnlyVerb("cancel"));
+            Assert.False(CommandCatalog.IsHostOnlyVerb("mcp"));
             Assert.False(CommandCatalog.IsHostOnlyVerb("doctor"));
         }
 
@@ -53,7 +54,7 @@ namespace Fezd.Contracts.Tests
         [Fact]
         public void ClientSurface_IncludesRemoteOps()
         {
-            foreach (string name in new[] { "health", "doctor", "build", "deploy", "export", "cancel", "update" })
+            foreach (string name in new[] { "health", "doctor", "build", "deploy", "export", "cancel", "mcp", "update" })
             {
                 CommandInfo cmd = CommandCatalog.Find(name);
                 Assert.NotNull(cmd);
@@ -96,6 +97,18 @@ namespace Fezd.Contracts.Tests
         }
 
         [Fact]
+        public void Mcp_IsRemoteOnly_AndDocumentsAllowControl()
+        {
+            CommandInfo mcp = CommandCatalog.Find("mcp");
+            Assert.NotNull(mcp);
+            Assert.Equal(CommandAvailability.Remote, mcp.Availability);
+            Assert.True(mcp.IsAvailableIn(remoteMode: true));
+            Assert.False(mcp.IsAvailableIn(remoteMode: false));
+            Assert.Contains(mcp.Options, o => o.Spec == "--allow-control");
+            Assert.Contains("whoami", string.Join(" ", mcp.DetailLines));
+        }
+
+        [Fact]
         public void Help_ClientDoesNotAdvertiseServe()
         {
             var meta = new AppMetadata { Version = "9.9.9", Product = "FEZD" };
@@ -116,7 +129,9 @@ namespace Fezd.Contracts.Tests
             Assert.DoesNotContain("\n  inspect", client);
             Assert.Contains("\n  doctor", client);
             Assert.Contains("\n  health", client);
+            Assert.Contains("\n  mcp", client);
             Assert.Contains("\n  update", client);
+            Assert.DoesNotContain("\n  mcp", server);
             Assert.Contains("\n  update", server);
             Assert.Contains("\n  serve", server);
             Assert.DoesNotContain("\n  service", server);
@@ -241,6 +256,8 @@ namespace Fezd.Contracts.Tests
                 ex.Contains("--simulator"));
             Assert.Contains(CommandCatalog.ClientExamples, ex =>
                 ex.StartsWith("cancel ", StringComparison.Ordinal));
+            Assert.Contains(CommandCatalog.ClientExamples, ex =>
+                ex.StartsWith("mcp ", StringComparison.Ordinal));
             Assert.Contains(CommandCatalog.ClientExamples, ex =>
                 ex.StartsWith("doctor ", StringComparison.Ordinal));
             Assert.Contains(CommandCatalog.ServerExamples, ex => ex == "update");

@@ -4,6 +4,13 @@ Notable changes to **fezd-client**.
 
 ## [Unreleased]
 
+### Added
+
+- **`fezd-client mcp`** — stdio MCP adapter for AI agents. Verifies the license
+  (`whoami` + `profile`) before listing tools; Control-scope tools stay off
+  unless `--allow-control`. The gateway has no `/mcp` URL; this client is the
+  auditable entryway. REST calls are stamped `X-Fezd-Client: mcp`.
+
 ## [2.4.1]
 
 ### Added

@@ -58,6 +58,12 @@ namespace Fezd.Client
         /// </summary>
         public bool NoProxy { get; set; }
 
+        /// <summary>
+        /// Value of <c>X-Fezd-Client</c> (e.g. <c>cli</c> or <c>mcp</c>) so the
+        /// gateway can audit agent traffic separately from the CLI.
+        /// </summary>
+        public string ClientName { get; set; } = "cli";
+
         /// <summary>Sink for progress/log lines: (level, message). Defaults to Console.</summary>
         public Action<string, string> Emit { get; set; }
 

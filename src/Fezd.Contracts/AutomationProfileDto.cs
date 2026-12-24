@@ -31,6 +31,13 @@ namespace Fezd.Contracts
         [JsonPropertyName("simulator")]
         public SimulatorProfileDto Simulator { get; set; }
 
+        /// <summary>
+        /// Remote operations this gateway implements. fezd-client MCP intersects
+        /// this with the caller's license scopes.
+        /// </summary>
+        [JsonPropertyName("operations")]
+        public List<string> Operations { get; set; } = new List<string>();
+
         [JsonPropertyName("note")]
         public string Note { get; set; }
     }

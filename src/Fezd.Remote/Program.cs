@@ -88,6 +88,8 @@ namespace Fezd.Remote
                         return RemoteCommands.Export(cl);
                     case "cancel":
                         return RemoteCommands.Cancel(cl);
+                    case "mcp":
+                        return RemoteCommands.Mcp(cl, meta.Version);
                     case "sim":
                         return RemoteCommands.Sim(cl);
 

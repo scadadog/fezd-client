@@ -384,6 +384,38 @@ namespace Fezd.Client
                 return ReadJson(resp, FezdJsonContext.Default.SimulatorStopResultDto);
         }
 
+        public SessionStatusDto GetSession(string sessionId)
+        {
+            using (HttpResponseMessage resp = Send(HttpMethod.Get,
+                       "/api/v1/sessions/" + Uri.EscapeDataString(sessionId ?? ""), null, auth: true))
+                return ReadJson(resp, FezdJsonContext.Default.SessionStatusDto);
+        }
+
+        public JobStatusDto GetJob(string jobId)
+        {
+            using (HttpResponseMessage resp = Send(HttpMethod.Get,
+                       "/api/v1/jobs/" + Uri.EscapeDataString(jobId ?? ""), null, auth: true))
+                return ReadJson(resp, FezdJsonContext.Default.JobStatusDto);
+        }
+
+        public ModbusTagReadResultDto ReadTags(ModbusTagReadRequestDto request)
+        {
+            string json = JsonSerializer.Serialize(request ?? new ModbusTagReadRequestDto(),
+                FezdJsonContext.Default.ModbusTagReadRequestDto);
+            using (var content = new StringContent(json, Encoding.UTF8, "application/json"))
+            using (HttpResponseMessage resp = Send(HttpMethod.Post, "/api/v1/simulator/tags/read", content, auth: true))
+                return ReadJson(resp, FezdJsonContext.Default.ModbusTagReadResultDto);
+        }
+
+        public ModbusTagWriteResultDto WriteTags(ModbusTagWriteRequestDto request)
+        {
+            string json = JsonSerializer.Serialize(request ?? new ModbusTagWriteRequestDto(),
+                FezdJsonContext.Default.ModbusTagWriteRequestDto);
+            using (var content = new StringContent(json, Encoding.UTF8, "application/json"))
+            using (HttpResponseMessage resp = Send(HttpMethod.Post, "/api/v1/simulator/tags/write", content, auth: true))
+                return ReadJson(resp, FezdJsonContext.Default.ModbusTagWriteResultDto);
+        }
+
         // ---- diagnostics: fezd ping / remote check ----
 
         public RemoteCheckResult Check()
@@ -443,6 +475,7 @@ namespace Fezd.Client
                 {
                     WhoAmIDto who = ReadJson(resp, FezdJsonContext.Default.WhoAmIDto);
                     r.AuthOk = true;
+                    r.TokenId = who?.TokenId;
                     r.Scopes = who?.Scopes ?? r.Scopes;
                 }
             }
@@ -754,6 +787,8 @@ namespace Fezd.Client
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _opts.Token);
             }
             req.Headers.TryAddWithoutValidation("X-Fezd-Request-Id", rid);
+            string clientName = string.IsNullOrWhiteSpace(_opts.ClientName) ? "cli" : _opts.ClientName.Trim();
+            req.Headers.TryAddWithoutValidation("X-Fezd-Client", clientName);
             customize?.Invoke(req);
 
             _certFailure = null;

@@ -40,6 +40,13 @@ namespace Fezd.Contracts
     [JsonSerializable(typeof(ArtifactRefDto))]
     [JsonSerializable(typeof(SimulatorStatusDto))]
     [JsonSerializable(typeof(SimulatorStopResultDto))]
+    [JsonSerializable(typeof(ModbusTagSpecDto))]
+    [JsonSerializable(typeof(ModbusTagWriteItemDto))]
+    [JsonSerializable(typeof(ModbusTagReadRequestDto))]
+    [JsonSerializable(typeof(ModbusTagWriteRequestDto))]
+    [JsonSerializable(typeof(ModbusTagValueDto))]
+    [JsonSerializable(typeof(ModbusTagReadResultDto))]
+    [JsonSerializable(typeof(ModbusTagWriteResultDto))]
     public partial class FezdJsonContext : JsonSerializerContext
     {
     }

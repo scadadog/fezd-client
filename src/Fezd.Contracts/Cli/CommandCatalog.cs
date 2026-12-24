@@ -343,6 +343,16 @@ namespace Fezd.Contracts.Cli
             {
                 "Cancel a queued or running deploy session on the gateway.",
             }),
+            new CommandInfo("mcp", "mcp", CommandAvailability.Remote, new[]
+            {
+                "Stdio MCP adapter for AI agents. Verifies the license (whoami)",
+                "before listing tools. The gateway has no /mcp URL; this client",
+                "is the auditable entryway. Control tools stay off unless",
+                "--allow-control (deploy, cancel, tags_write, simulator_stop).",
+            }, options: new[]
+            {
+                new CommandOption("--allow-control", "Expose Control-scope tools (deploy / cancel / tags_write / simulator_stop). License must still include control."),
+            }),
             new CommandInfo("update", "update", CommandAvailability.Both, new[]
             {
                 "Download and install the latest fezd-server from GitHub Releases.",
@@ -442,6 +452,7 @@ namespace Fezd.Contracts.Cli
             "build project.zef --connection ./client.fezd.env --stu --out ./artifacts",
             "export project.zef --connection ./client.fezd.env --stu --out ./artifacts",
             "cancel <session-id> --connection ./client.fezd.env",
+            "mcp --connection ./client.fezd.env",
             "update",
         };
 

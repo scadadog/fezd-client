@@ -7,6 +7,11 @@
 projects on a managed SCADADOG gateway — without standing up your own
 hardware-in-the-loop rack.
 
+For interactive convert/deploy from VS Code, Cursor, or Windsurf, use the
+**FEZD editor extension** (`fezd-vscode`) instead: endpoint + API key in
+settings, `.zef` → `.stu`, and switch between a hosted gateway (simulator)
+and an on-prem `fezd-server` plus plant PLC IP.
+
 This repository ships **fezd-client only**. The Windows gateway is separate.
 
 This product is in **beta**.
@@ -26,7 +31,7 @@ not enough without a connection file.
 
 | Capability | Status |
 |---|---|
-| Accept **`.stu`** / **`.sta`** project files | Future version |
+| Accept **`.stu`** / **`.sta`** as CLI input | Future version (gateway + editor extension already accept `.stu` uploads) |
 | Compile / simulate **from repository source files** (no pre-exported archive) | Future version |
 
 ## License required
@@ -61,6 +66,7 @@ Connection is `--connection <file>` (`FEZD_URL` + `FEZD_TOKEN`). TLS pin (`FEZD_
 | `build` / `export` | Upload and rebuild / export `.stu`/`.sta` artifacts |
 | `cancel <session-id>` | Cancel a queued or running deploy session |
 | `sim stop` / `sim status` | Stop or inspect the gateway-hosted PLC Simulator |
+| `mcp` | Stdio MCP for AI agents. Verifies the license (`whoami`) before listing tools. Control tools stay off unless `--allow-control` |
 | `update` | Install the latest `fezd-client` release for this OS/arch |
 
 `fezd-client doctor` does not accept `--app-password` (those checks stay on `fezd-server doctor`). `sim start` is local-only on the gateway.
@@ -260,6 +266,31 @@ Names identify compatibility targets only. They do not imply affiliation, partne
 - Project/artifact wipe after each run (uploaded `.zef` sources and returned `.stu` / related artifacts)
 - **SOC 2 Type 1** in progress
 - Built with security and data privacy first
+
+### AI agents / MCP
+
+The FEZD **gateway has no `/mcp` endpoint**. Agents must not be pointed at
+`https://plc-host:8443/mcp`. `fezd-client mcp` is the auditable, license-checked
+entryway: it loads your connection file, calls `whoami` + `profile`, and only
+then lists tools filtered by license scopes. Control-scope tools (`deploy`,
+`cancel`, `tags_write`, `simulator_stop`) stay off unless you pass
+`--allow-control`. Gateway access logs record `X-Fezd-Client: mcp` so agent
+traffic is distinguishable from CLI.
+
+Cursor / Copilot example (stdio + connection file, never a URL at the PLC host):
+
+```json
+{
+  "mcpServers": {
+    "fezd": {
+      "command": "fezd-client",
+      "args": ["mcp", "--connection", "./client.fezd.env"]
+    }
+  }
+}
+```
+
+If auth fails, `fezd-client mcp` exits non-zero and serves no tools.
 
 ## Service targets (beta)
 

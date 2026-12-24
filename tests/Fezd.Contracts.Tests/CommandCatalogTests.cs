@@ -13,7 +13,7 @@ namespace Fezd.Contracts.Tests
         {
             string[] localOnly =
             {
-                "install", "register", "unregister", "disconnect", "inspect",
+                "install", "register", "unregister", "disconnect", "inspect", "tags",
                 "serve", "setup", "license", "pin"
             };
             foreach (string name in localOnly)
@@ -114,6 +114,7 @@ namespace Fezd.Contracts.Tests
             Assert.DoesNotContain("\n  unregister", client);
             Assert.DoesNotContain("\n  disconnect", client);
             Assert.DoesNotContain("\n  inspect", client);
+            Assert.DoesNotContain("\n  tags", client);
             Assert.Contains("\n  doctor", client);
             Assert.Contains("\n  health", client);
             Assert.Contains("\n  update", client);
@@ -129,6 +130,7 @@ namespace Fezd.Contracts.Tests
             Assert.Contains("\n  license", server);
             Assert.Contains("\n  disconnect", server);
             Assert.Contains("\n  inspect", server);
+            Assert.Contains("\n  tags", server);
             Assert.Contains("\n  doctor", server);
             Assert.DoesNotContain("\n  provision", server);
             Assert.DoesNotContain("\n  cancel", server);
@@ -322,6 +324,19 @@ namespace Fezd.Contracts.Tests
             Assert.Contains("M340", text);
             Assert.Contains("M580", text);
             Assert.Contains("simulator", text);
+        }
+
+        [Fact]
+        public void Tags_IsLocalOnlyHostOnly()
+        {
+            CommandInfo tags = CommandCatalog.Find("tags");
+            Assert.NotNull(tags);
+            Assert.Equal(CommandAvailability.LocalOnly, tags.Availability);
+            Assert.True(CommandCatalog.IsHostOnlyVerb("tags"));
+            Assert.False(tags.IsAvailableIn(remoteMode: true));
+            Assert.True(tags.IsAvailableIn(remoteMode: false));
+            Assert.Contains(CommandCatalog.ServerExamples, ex => ex.StartsWith("tags read"));
+            Assert.Contains(CommandCatalog.ServerExamples, ex => ex.StartsWith("tags write"));
         }
 
         [Fact]

@@ -239,6 +239,23 @@ namespace Fezd.Contracts.Cli
                 "sim status — report whether sim.exe is running and port is listening.",
                 "Requires --connection (or FEZD_URL + FEZD_TOKEN) with Control scope for stop.",
             }),
+            new CommandInfo("tags", "tags <read|write>", CommandAvailability.LocalOnly, new[]
+            {
+                "Read or write named Modbus TCP tags on the simulator or PLC.",
+                "COM has no live values — this talks Modbus directly (FC1/FC3/FC5/FC6/FC16).",
+                "Named tags without a project need an explicit %M/%MW address.",
+            }, options: new[]
+            {
+                new CommandOption("--addr <%MW0>", "Modbus address (%M coil, %MW holding, %MD/%MF dword, %MW0.3 bit)."),
+                new CommandOption("--type <IEC>", "BOOL INT UINT WORD DINT UDINT DWORD REAL TIME (or :TYPE on the address)."),
+                new CommandOption("--tags <list>", "Comma list, e.g. MotorRun,%MW2:REAL or Speed=%MW2:REAL."),
+                new CommandOption("--value <n>", "Value to write (number, bool, or string)."),
+                new CommandOption("--host <addr>", "Modbus TCP host (default 127.0.0.1)."),
+                new CommandOption("--port <n>", "Modbus TCP port (default from simulator/target config, 502)."),
+                new CommandOption("--unit <n>", "Modbus unit id (default 1)."),
+                new CommandOption("--word-order low_first|high_first", "32-bit register order (default low_first)."),
+                new CommandOption("--json", "Emit machine-readable JSON."),
+            }),
             new CommandInfo("export", "export <zef>", CommandAvailability.Both, new[]
             {
                 "Build and export .STU / .STA artifacts (.zef required today).",
@@ -259,6 +276,7 @@ namespace Fezd.Contracts.Cli
             {
                 "Read project CPU identity via UDE COM (no build).",
                 "Reports whether an M580 archive needs CE GUI password export.",
+                ".zef/.xef also parse variables and sections offline.",
             }, options: new[]
             {
                 new CommandOption("--json", "Emit machine-readable JSON."),
@@ -414,6 +432,8 @@ namespace Fezd.Contracts.Cli
             "sim status",
             "sim stop",
             "sim start",
+            @"tags read --addr %MW0 --type INT",
+            @"tags write --addr %MW0 --type INT --value 42",
             @"export project.zef --stu --sta --out C:\artifacts",
             "setup --hostname gateway.example --port 8443",
             "license issue --name remote-client --out ./client.fezd.env",

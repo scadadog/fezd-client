@@ -96,5 +96,29 @@ namespace Fezd.Contracts.Tests
             Assert.Equal("M340", back.Simulator.Families[0]);
             Assert.True(back.Platforms[0].Simulator);
         }
+
+        [Fact]
+        public void ModbusTagRequest_RoundTripsThroughSourceGenContext()
+        {
+            var dto = new ModbusTagReadRequestDto
+            {
+                Host = "127.0.0.1",
+                Port = 502,
+                Unit = 1,
+                WordOrder = "low_first",
+                Tags =
+                {
+                    new ModbusTagSpecDto { Name = "Speed", Address = "%MW2", Type = "REAL" }
+                }
+            };
+
+            string json = JsonSerializer.Serialize(dto, FezdJsonContext.Default.ModbusTagReadRequestDto);
+            Assert.Contains("\"address\":\"%MW2\"", json);
+
+            ModbusTagReadRequestDto back = JsonSerializer.Deserialize(
+                json, FezdJsonContext.Default.ModbusTagReadRequestDto);
+            Assert.Equal("%MW2", back.Tags[0].Address);
+            Assert.Equal("REAL", back.Tags[0].Type);
+        }
     }
 }
